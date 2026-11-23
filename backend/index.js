@@ -21,6 +21,10 @@ app.get("/", (req, res) => {
   res.json({ name: "Petsco" });
 });
 
+app.all('*', (req, res) => {
+  res.status(404).send('404 - Page not found');
+});
+
 app.use("/api/animais", animaisRoutes);
 app.use("/api/auth", authRoutes);
 app.use("/api/admin", adminRoutes);
