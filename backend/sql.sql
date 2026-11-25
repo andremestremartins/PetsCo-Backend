@@ -3,7 +3,7 @@ CREATE DATABASE IF NOT EXISTS petsco CHARACTER SET utf8mb4 COLLATE utf8mb4_unico
 USE petsco;
 
 CREATE TABLE utilizadores (
-    util_id INT AUTO_INCREMENT,
+    util_id INT AUTO_INCREMENT PRIMARY KEY,
     nome VARCHAR(150) NOT NULL,
     email VARCHAR(100) NOT NULL UNIQUE,
     password VARCHAR(255) NOT NULL,
@@ -18,7 +18,7 @@ CREATE TABLE utilizadores (
 ) ENGINE=InnoDB;
 
 CREATE TABLE animais (
-    animal_id INT AUTO_INCREMENT,
+    animal_id INT AUTO_INCREMENT PRIMARY KEY,
     util_id INT NOT NULL,
     nome VARCHAR(100) NOT NULL,
     fotografia VARCHAR(255),
@@ -41,7 +41,7 @@ CREATE TABLE categorias_servico (
 ) ENGINE=InnoDB;
 
 CREATE TABLE servicos (
-    service_id INT AUTO_INCREMENT,
+    service_id INT AUTO_INCREMENT PRIMARY KEY,
     cat_service_id INT NOT NULL,
     nome VARCHAR(100) NOT NULL,
     descricao TEXT,
@@ -63,7 +63,7 @@ CREATE TABLE estados_marcacao (
 
 
 CREATE TABLE marcacoes (
-    marc_id INT AUTO_INCREMENT,
+    marc_id INT AUTO_INCREMENT PRIMARY KEY,
     animal_id INT NOT NULL,
     service_id INT NOT NULL,
     util_id INT NOT NULL, 
@@ -86,7 +86,7 @@ CREATE TABLE marcacoes (
 ) ENGINE=InnoDB;
 
 CREATE TABLE denuncias (
-    denuncia_id INT AUTO_INCREMENT,
+    denuncia_id INT AUTO_INCREMENT PRIMARY KEY,
     util_id INT NOT NULL,
     marc_id INT,
     categoria VARCHAR(100) NOT NULL,
@@ -105,7 +105,7 @@ CREATE TABLE denuncias (
 ) ENGINE=InnoDB;
 
 CREATE TABLE avaliacoes (
-    avaliacao_id INT AUTO_INCREMENT,
+    avaliacao_id INT AUTO_INCREMENT PRIMARY KEY,
     util_id INT NOT NULL,
     marc_id INT NOT NULL,
     classificacao INT NOT NULL CHECK (classificacao BETWEEN 1 AND 5),
@@ -119,21 +119,40 @@ CREATE TABLE avaliacoes (
 
     CONSTRAINT fk_avaliacoes_marcacoes FOREIGN KEY (marc_id)
         REFERENCES marcacoes(marc_id) ON DELETE CASCADE ON UPDATE CASCADE
-)
+) ENGINE=InnoDB;
+
 CREATE TABLE notificacoes (
-    notificacao_id INT AUTO_INCREMENT,
+    notificacao_id INT AUTO_INCREMENT PRIMARY KEY,
     util_id INT NOT NULL,
     titulo VARCHAR(150) NOT NULL,
     mensagem TEXT NOT NULL,
     tipo VARCHAR(50) DEFAULT 'geral',
     lida BOOLEAN DEFAULT FALSE,
     data_criacao DATETIME DEFAULT CURRENT_TIMESTAMP,
-
     CONSTRAINT pk_notificacoes PRIMARY KEY (notificacao_id),
-
     CONSTRAINT fk_notificacoes_utilizadores
         FOREIGN KEY (util_id)
         REFERENCES utilizadores(util_id)
         ON DELETE CASCADE
         ON UPDATE CASCADE
+) ENGINE=InnoDB;
+
+CREATE TABLE pagamentos (
+    pagamento_id INT AUTO_INCREMENT PRIMARY KEY,
+    marc_id INT NOT NULL,
+    valor DECIMAL(10,2) NOT NULL,
+    stripe_session_id VARCHAR(255) UNIQUE,
+    stripe_payment_intent_id VARCHAR(255) UNIQUE,
+    data_pagamento DATETIME,
+    data_criacao DATETIME DEFAULT CURRENT_TIMESTAMP,
+    data_atualizacao DATETIME DEFAULT CURRENT_TIMESTAMP
+        ON UPDATE CURRENT_TIMESTAMP,
+    CONSTRAINT pk_pagamentos
+        PRIMARY KEY (pagamento_id),
+    CONSTRAINT fk_pagamentos_marcacoes
+        FOREIGN KEY (marc_id)
+        REFERENCES marcacoes(marc_id)
+        ON DELETE RESTRICT
+        ON UPDATE CASCADE
+
 ) ENGINE=InnoDB;
