@@ -1,4 +1,3 @@
-
 import { Router } from "express";
 import { OAuth2Client } from "google-auth-library";
 import jwt from "jsonwebtoken";
@@ -15,14 +14,14 @@ const googleClient = new OAuth2Client(CLIENT_ID);
 function gerarToken(user) {
   return jwt.sign(
     {
-      id: user.id,
+      util_id: user.util_id,
       email: user.email,
       role: user.role,
     },
     process.env.JWT_SECRET,
     {
       expiresIn: "1d",
-    } 
+    },
   );
 }
 
@@ -39,7 +38,7 @@ router.post("/login", async (req, res) => {
 
     const [users] = await db.query(
       "SELECT * FROM utilizadores WHERE email = ?",
-      [email]
+      [email],
     );
 
     if (users.length === 0) {
@@ -51,10 +50,7 @@ router.post("/login", async (req, res) => {
 
     const user = users[0];
 
-    const passwordValida = await bcrypt.compare(
-      password,
-      user.password
-    );
+    const passwordValida = await bcrypt.compare(password, user.password);
 
     if (!passwordValida) {
       return res.status(401).json({
@@ -87,7 +83,6 @@ router.post("/login", async (req, res) => {
   }
 });
 
-
 router.post("/registo", async (req, res) => {
   try {
     const { nome, email, telefone, password } = req.body;
@@ -108,7 +103,7 @@ router.post("/registo", async (req, res) => {
 
     const [usersExistentes] = await db.query(
       "SELECT id FROM utilizadores WHERE email = ?",
-      [email]
+      [email],
     );
 
     if (usersExistentes.length > 0) {
@@ -123,7 +118,7 @@ router.post("/registo", async (req, res) => {
     const [resultado] = await db.query(
       `INSERT INTO utilizadores (nome, email, telefone, password, role)
        VALUES (?, ?, ?, ?, ?)`,
-      [nome, email, telefone || null, passwordHash, "cliente"]
+      [nome, email, telefone || null, passwordHash, "cliente"],
     );
 
     const user = {
@@ -182,7 +177,7 @@ router.post("/google", async (req, res) => {
 
     const [users] = await db.query(
       "SELECT * FROM utilizadores WHERE email = ?",
-      [email]
+      [email],
     );
 
     if (users.length === 0) {
@@ -224,7 +219,7 @@ router.get("/me", authMiddleware, async (req, res) => {
       `SELECT id, nome, email, telefone, role
        FROM utilizadores
        WHERE id = ?`,
-      [req.user.id]
+      [req.user.id],
     );
 
     if (users.length === 0) {
@@ -261,7 +256,7 @@ router.put("/me", authMiddleware, async (req, res) => {
 
     const [usersExistentes] = await db.query(
       "SELECT id FROM utilizadores WHERE email = ? AND id != ?",
-      [email, req.user.id]
+      [email, req.user.id],
     );
 
     if (usersExistentes.length > 0) {
@@ -275,14 +270,14 @@ router.put("/me", authMiddleware, async (req, res) => {
       `UPDATE utilizadores
        SET nome = ?, email = ?, telefone = ?
        WHERE id = ?`,
-      [nome, email, telefone || null, req.user.id]
+      [nome, email, telefone || null, req.user.id],
     );
 
     const [users] = await db.query(
       `SELECT id, nome, email, telefone, role
        FROM utilizadores
        WHERE id = ?`,
-      [req.user.id]
+      [req.user.id],
     );
 
     return res.status(200).json({
@@ -318,10 +313,9 @@ router.put("/password", authMiddleware, async (req, res) => {
       });
     }
 
-    const [users] = await db.query(
-      "SELECT * FROM utilizadores WHERE id = ?",
-      [req.user.id]
-    );
+    const [users] = await db.query("SELECT * FROM utilizadores WHERE id = ?", [
+      req.user.id,
+    ]);
 
     if (users.length === 0) {
       return res.status(404).json({
@@ -332,10 +326,7 @@ router.put("/password", authMiddleware, async (req, res) => {
 
     const user = users[0];
 
-    const passwordValida = await bcrypt.compare(
-      passwordAtual,
-      user.password
-    );
+    const passwordValida = await bcrypt.compare(passwordAtual, user.password);
 
     if (!passwordValida) {
       return res.status(401).json({
@@ -346,10 +337,10 @@ router.put("/password", authMiddleware, async (req, res) => {
 
     const passwordHash = await bcrypt.hash(passwordNova, 10);
 
-    await db.query(
-      "UPDATE utilizadores SET password = ? WHERE id = ?",
-      [passwordHash, req.user.id]
-    );
+    await db.query("UPDATE utilizadores SET password = ? WHERE id = ?", [
+      passwordHash,
+      req.user.id,
+    ]);
 
     return res.status(200).json({
       sucesso: true,
