@@ -1,12 +1,15 @@
 import express from "express";
 import db from "../config/db.js";
+import { authMiddleware } from "../middleware/authMiddleware.js";
 
 const router = express.Router();
+router.use(authMiddleware);
 
 router.get("/", async (req, res) => {
     try {
         const [notificacoes] = await db.query(
-            "SELECT * FROM notificacoes"
+            "SELECT * FROM notificacoes WHERE util_id = ? ORDER BY data_criacao DESC",
+            [req.user.util_id]
         );
 
         res.json({ notificacoes });
@@ -24,8 +27,8 @@ router.get("/:id", async (req, res) => {
         const { id } = req.params;
 
         const [notificacao] = await db.query(
-            "SELECT * FROM notificacoes WHERE notificacao_id = ?",
-            [id]
+            "SELECT * FROM notificacoes WHERE notificacao_id = ? AND util_id = ?",
+            [id, req.user.util_id]
         );
 
         if (notificacao.length === 0) {
@@ -49,7 +52,6 @@ router.get("/:id", async (req, res) => {
 router.post("/", async (req, res) => {
     try {
         const {
-            util_id,
             titulo,
             mensagem,
             tipo,
@@ -62,7 +64,7 @@ router.post("/", async (req, res) => {
             (util_id, titulo, mensagem, tipo, lida, data_criacao)
             VALUES (?, ?, ?, ?, ?, ?)`,
             [
-                util_id,
+                req.user.util_id,
                 titulo,
                 mensagem,
                 tipo,
@@ -89,7 +91,6 @@ router.put("/:id", async (req, res) => {
         const { id } = req.params;
 
         const {
-            util_id,
             titulo,
             mensagem,
             tipo,
@@ -99,21 +100,20 @@ router.put("/:id", async (req, res) => {
 
         const [resultado] = await db.query(
             `UPDATE notificacoes SET
-            util_id = ?,
             titulo = ?,
             mensagem = ?,
             tipo = ?,
             lida = ?,
             data_criacao = ?
-            WHERE notificacao_id = ?`,
+            WHERE notificacao_id = ? AND util_id = ?`,
             [
-                util_id,
                 titulo,
                 mensagem,
                 tipo,
                 lida,
                 data_criacao,
-                id
+                id,
+                req.user.util_id
             ]
         );
 
@@ -140,8 +140,8 @@ router.delete("/:id", async (req, res) => {
         const { id } = req.params;
 
         const [resultado] = await db.query(
-            "DELETE FROM notificacoes WHERE notificacao_id = ?",
-            [id]
+            "DELETE FROM notificacoes WHERE notificacao_id = ? AND util_id = ?",
+            [id, req.user.util_id]
         );
 
         if (resultado.affectedRows === 0) {

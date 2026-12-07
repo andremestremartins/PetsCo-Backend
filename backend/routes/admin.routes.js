@@ -1,7 +1,10 @@
 import express from "express";
-import db from "./backend/db/db.js";
+import db from "../config/db.js";
+import { authMiddleware, adminMiddleware } from "../middleware/authMiddleware.js";
 
 const router = express.Router();
+
+router.use(authMiddleware, adminMiddleware);
 
 router.post("/servicos", async (req, res) => {
   try {

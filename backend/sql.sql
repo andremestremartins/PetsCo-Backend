@@ -156,3 +156,15 @@ CREATE TABLE pagamentos (
         ON UPDATE CASCADE
 
 ) ENGINE=InnoDB;
+
+ALTER TABLE utilizadores
+    ADD COLUMN reset_password_token VARCHAR(64) NULL,
+    ADD COLUMN reset_password_expira_em DATETIME NULL,
+    ADD INDEX idx_reset_password_token (reset_password_token);
+
+CREATE TABLE newsletter (
+    newsletter_id INT AUTO_INCREMENT PRIMARY KEY,
+    email VARCHAR(100) NOT NULL UNIQUE,
+    ativo BOOLEAN DEFAULT TRUE,
+    criado_em DATETIME DEFAULT CURRENT_TIMESTAMP
+) ENGINE=InnoDB;

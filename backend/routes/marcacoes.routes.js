@@ -1,8 +1,10 @@
 
 import express from "express";
 import db from "../config/db.js";
+import { authMiddleware } from "../middleware/authMiddleware.js";
 
 const router = express.Router();
+router.use(authMiddleware);
 
 router.get("/", async (req, res) => {
     try {
@@ -17,7 +19,9 @@ router.get("/", async (req, res) => {
             INNER JOIN animais a ON m.animal_id = a.animal_id
             INNER JOIN servicos s ON m.service_id = s.service_id
             INNER JOIN estados_marcacao e ON m.estado_id = e.estado_marc_id
-            ORDER BY m.data_criacao DESC`
+            WHERE m.util_id = ?
+            ORDER BY m.data_criacao DESC`,
+            [req.user.util_id]
         );
 
         res.status(200).json({ marcacoes });
@@ -45,8 +49,8 @@ router.get("/:id", async (req, res) => {
             INNER JOIN animais a ON m.animal_id = a.animal_id
             INNER JOIN servicos s ON m.service_id = s.service_id
             INNER JOIN estados_marcacao e ON m.estado_id = e.estado_marc_id
-            WHERE m.marc_id = ?`,
-            [id]
+            WHERE m.marc_id = ? AND m.util_id = ?`,
+            [id, req.user.util_id]
         );
 
         if (marcacoes.length === 0) {
@@ -70,10 +74,8 @@ router.get("/:id", async (req, res) => {
 router.post("/", async (req, res) => {
     try {
         const {
-            util_id,
             animal_id,
             service_id,
-            estado_id,
             data_inicio,
             data_fim,
             observacoes,
@@ -81,10 +83,8 @@ router.post("/", async (req, res) => {
         } = req.body;
 
         if (
-            !util_id ||
             !animal_id ||
             !service_id ||
-            !estado_id ||
             !data_inicio ||
             !data_fim
         ) {
@@ -95,7 +95,7 @@ router.post("/", async (req, res) => {
 
         const [animais] = await db.query(
             "SELECT animal_id FROM animais WHERE animal_id = ? AND util_id = ?",
-            [animal_id, util_id]
+            [animal_id, req.user.util_id]
         );
 
         if (animais.length === 0) {
@@ -115,6 +115,16 @@ router.post("/", async (req, res) => {
             });
         }
 
+        const [estados] = await db.query(
+            "SELECT estado_marc_id FROM estados_marcacao WHERE nome = 'Pendente' LIMIT 1",
+        );
+
+        if (estados.length === 0) {
+            return res.status(500).json({
+                mensagem: "Estado inicial da marcação não configurado.",
+            });
+        }
+
         const [resultado] = await db.query(
             `INSERT INTO marcacoes
                 (animal_id, service_id, util_id, estado_id,
@@ -123,8 +133,8 @@ router.post("/", async (req, res) => {
             [
                 animal_id,
                 service_id,
-                util_id,
-                estado_id,
+                req.user.util_id,
+                estados[0].estado_marc_id,
                 data_inicio,
                 data_fim,
                 observacoes || null,
@@ -150,8 +160,10 @@ router.patch("/:id/cancelar", async (req, res) => {
         const { id } = req.params;
 
         const [resultado] = await db.query(
-            "UPDATE marcacoes SET estado_id = 3 WHERE marc_id = ?",
-            [id]
+            `UPDATE marcacoes SET estado_id = (
+                SELECT estado_marc_id FROM estados_marcacao WHERE nome = 'Cancelada'
+             ) WHERE marc_id = ? AND util_id = ?`,
+            [id, req.user.util_id]
         );
 
         if (resultado.affectedRows === 0) {

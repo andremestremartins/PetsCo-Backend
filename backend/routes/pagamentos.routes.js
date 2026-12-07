@@ -8,6 +8,10 @@ const router = express.Router();
 
 router.post("/checkout", authMiddleware, async (req, res) => {
     try {
+        if (!stripe) {
+            throw new Error("STRIPE_SECRET_KEY não está definida.");
+        }
+
         const { marc_id } = req.body;
 
         if (!Number.isInteger(Number(marc_id)) || Number(marc_id) <= 0) {
@@ -30,7 +34,7 @@ router.post("/checkout", authMiddleware, async (req, res) => {
             WHERE m.marc_id = ?
             AND m.util_id = ?
             AND s.ativo = TRUE`,
-            [Number(marc_id), req.user.id]
+            [Number(marc_id), req.user.util_id]
         );
 
         if (marcacoes.length === 0) {

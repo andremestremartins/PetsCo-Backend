@@ -1,12 +1,15 @@
 import express from "express";
 import db from "../config/db.js";
+import { authMiddleware } from "../middleware/authMiddleware.js";
 
 const router = express.Router();
+router.use(authMiddleware);
 
 router.get("/", async (req, res) => {
     try {
         const [denuncia] = await db.query(
-            "SELECT * FROM denuncias"
+            "SELECT * FROM denuncias WHERE util_id = ?",
+            [req.user.util_id]
         );
 
         res.json({ denuncia });
@@ -25,8 +28,8 @@ router.get("/:id", async (req, res) => {
         const { id } = req.params;
 
         const [denuncia] = await db.query(
-            "SELECT * FROM denuncias WHERE denuncia_id = ?",
-            [id]
+            "SELECT * FROM denuncias WHERE denuncia_id = ? AND util_id = ?",
+            [id, req.user.util_id]
         );
 
         if (denuncia.length === 0) {
@@ -51,25 +54,22 @@ router.get("/:id", async (req, res) => {
 router.post("/", async (req, res) => {
     try {
         const {
-            util_id,
             marc_id,
-            categoria_id,
+            categoria,
             assunto,
-            descricao,
-            estado_id
+            descricao
         } = req.body;
 
         const [resultado] = await db.query(
             `INSERT INTO denuncias
-           (util_id, marc_id, categoria_id, assunto, descricao, estado_id)
-            VALUES (?, ?, ?, ?, ?, ?)`,
+           (util_id, marc_id, categoria, assunto, descricao, estado)
+            VALUES (?, ?, ?, ?, ?, 'Pendente')`,
             [
-                util_id,
-                marc_id,
-                categoria_id,
+                req.user.util_id,
+                marc_id || null,
+                categoria,
                 assunto,
-                descricao,
-                estado_id
+                descricao
                 
             ]
     );
@@ -90,52 +90,18 @@ router.post("/", async (req, res) => {
 
 router.put("/:id", async (req, res) => {
     try {
-        const { id } = req.params;
-
-        const {
-            util_id,
-            marc_id,
-            categoria_id,
-            estado_id,
-            assunto,
-            descricao
-        } = req.body;
-
+        const { marc_id, categoria, assunto, descricao } = req.body;
         const [denuncia] = await db.query(
-            `UPDATE denuncias SET
-            util_id = ?,
-            marc_id  = ?,
-            categoria_id  = ?,
-            estado_id  = ?,
-            assunto  = ?,
-            descricao  = ?
-            WHERE denuncia_id = ?`,
-            [
-                util_id,
-                marc_id,
-                categoria_id,
-                estado_id,
-                assunto,
-                descricao,
-                id
-            ]
+            `UPDATE denuncias SET marc_id = ?, categoria = ?, assunto = ?, descricao = ?
+             WHERE denuncia_id = ? AND util_id = ? AND estado = 'Pendente'`,
+            [marc_id || null, categoria, assunto, descricao, req.params.id, req.user.util_id]
         );
-
         if (denuncia.affectedRows === 0) {
-            return res.status(404).json({
-                mensagem: "denuncia não encontrado."
-            });
-            
+            return res.status(404).json({ mensagem: "Denúncia não encontrada ou já não pode ser alterada." });
         }
-        res.json({
-               mensagem: `Denúncia com ID ${id} atualizada com sucesso!`
-               
-        });
+        return res.json({ sucesso: true, mensagem: "Denúncia atualizada com sucesso." });
     } catch (error) {
-        res.status(500).json({
-            mensagem: "Erro ao atualizar a denuncia.",
-            erro: error.message
-        });
+        return res.status(500).json({ sucesso: false, mensagem: "Erro ao atualizar a denúncia." });
     }
 });
 
@@ -145,8 +111,8 @@ router.delete("/:id", async (req, res) => {
         const { id } = req.params;
 
         const [resultado] = await db.query(
-            "DELETE FROM denuncias WHERE denuncia_id = ?",
-            [id]
+            "DELETE FROM denuncias WHERE denuncia_id = ? AND util_id = ?",
+            [id, req.user.util_id]
         );
 
         if (resultado.affectedRows === 0) {
@@ -166,3 +132,5 @@ router.delete("/:id", async (req, res) => {
         });
     }
 });
+
+export default router;

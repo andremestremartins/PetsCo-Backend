@@ -19,6 +19,10 @@ router.post("/", express.raw({ type: "application/json" }), async (req, res) => 
     let event;
 
     try {
+        if (!stripe) {
+            throw new Error("STRIPE_SECRET_KEY não está definida.");
+        }
+
         event = stripe.webhooks.constructEvent(
             req.body,
             signature,

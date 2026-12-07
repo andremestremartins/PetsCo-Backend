@@ -2,8 +2,10 @@ import { Router } from "express";
 import { OAuth2Client } from "google-auth-library";
 import jwt from "jsonwebtoken";
 import bcrypt from "bcrypt";
+import crypto from "node:crypto";
 import db from "../config/db.js";
 import { authMiddleware } from "../middleware/authMiddleware.js";
+import { enviarEmail } from "../config/mailer.js";
 
 const router = Router();
 
@@ -66,7 +68,7 @@ router.post("/login", async (req, res) => {
       mensagem: "Login efetuado com sucesso.",
       token,
       user: {
-        id: user.id,
+        id: user.util_id,
         nome: user.nome,
         email: user.email,
         telefone: user.telefone,
@@ -102,7 +104,7 @@ router.post("/registo", async (req, res) => {
     }
 
     const [usersExistentes] = await db.query(
-      "SELECT id FROM utilizadores WHERE email = ?",
+      "SELECT util_id FROM utilizadores WHERE email = ?",
       [email],
     );
 
@@ -122,7 +124,7 @@ router.post("/registo", async (req, res) => {
     );
 
     const user = {
-      id: resultado.insertId,
+      util_id: resultado.insertId,
       nome,
       email,
       telefone: telefone || null,
@@ -196,7 +198,7 @@ router.post("/google", async (req, res) => {
       mensagem: "Autenticação Google bem-sucedida.",
       token: tokenPetsco,
       user: {
-        id: user.id,
+        id: user.util_id,
         nome: user.nome || nome,
         email: user.email,
         telefone: user.telefone,
@@ -216,10 +218,10 @@ router.post("/google", async (req, res) => {
 router.get("/me", authMiddleware, async (req, res) => {
   try {
     const [users] = await db.query(
-      `SELECT id, nome, email, telefone, role
+      `SELECT util_id AS id, nome, email, telefone, role
        FROM utilizadores
-       WHERE id = ?`,
-      [req.user.id],
+       WHERE util_id = ?`,
+      [req.user.util_id],
     );
 
     if (users.length === 0) {
@@ -255,8 +257,8 @@ router.put("/me", authMiddleware, async (req, res) => {
     }
 
     const [usersExistentes] = await db.query(
-      "SELECT id FROM utilizadores WHERE email = ? AND id != ?",
-      [email, req.user.id],
+      "SELECT util_id FROM utilizadores WHERE email = ? AND util_id != ?",
+      [email, req.user.util_id],
     );
 
     if (usersExistentes.length > 0) {
@@ -269,15 +271,15 @@ router.put("/me", authMiddleware, async (req, res) => {
     await db.query(
       `UPDATE utilizadores
        SET nome = ?, email = ?, telefone = ?
-       WHERE id = ?`,
-      [nome, email, telefone || null, req.user.id],
+       WHERE util_id = ?`,
+      [nome, email, telefone || null, req.user.util_id],
     );
 
     const [users] = await db.query(
-      `SELECT id, nome, email, telefone, role
+      `SELECT util_id AS id, nome, email, telefone, role
        FROM utilizadores
-       WHERE id = ?`,
-      [req.user.id],
+       WHERE util_id = ?`,
+      [req.user.util_id],
     );
 
     return res.status(200).json({
@@ -313,8 +315,8 @@ router.put("/password", authMiddleware, async (req, res) => {
       });
     }
 
-    const [users] = await db.query("SELECT * FROM utilizadores WHERE id = ?", [
-      req.user.id,
+    const [users] = await db.query("SELECT * FROM utilizadores WHERE util_id = ?", [
+      req.user.util_id,
     ]);
 
     if (users.length === 0) {
@@ -337,9 +339,9 @@ router.put("/password", authMiddleware, async (req, res) => {
 
     const passwordHash = await bcrypt.hash(passwordNova, 10);
 
-    await db.query("UPDATE utilizadores SET password = ? WHERE id = ?", [
+    await db.query("UPDATE utilizadores SET password = ? WHERE util_id = ?", [
       passwordHash,
-      req.user.id,
+      req.user.util_id,
     ]);
 
     return res.status(200).json({
@@ -352,6 +354,133 @@ router.put("/password", authMiddleware, async (req, res) => {
     return res.status(500).json({
       sucesso: false,
       mensagem: "Erro interno do servidor.",
+    });
+  }
+});
+
+router.post("/forgot-password", async (req, res) => {
+  try {
+    const email = String(req.body.email || "").trim().toLowerCase();
+    const mensagem =
+      "Se existir uma conta associada a este email, receberás instruções para recuperar a password.";
+
+    if (!email) {
+      return res.status(400).json({
+        sucesso: false,
+        mensagem: "Email obrigatório.",
+      });
+    }
+
+    const [users] = await db.query(
+      "SELECT util_id, email FROM utilizadores WHERE email = ?",
+      [email],
+    );
+
+    if (users.length > 0) {
+      const token = crypto.randomBytes(32).toString("hex");
+      const tokenHash = crypto.createHash("sha256").update(token).digest("hex");
+      const expiracao = new Date(Date.now() + 15 * 60 * 1000);
+
+      await db.query(
+        `UPDATE utilizadores
+         SET reset_password_token = ?, reset_password_expira_em = ?
+         WHERE util_id = ?`,
+        [tokenHash, expiracao, users[0].util_id],
+      );
+
+      const frontendUrl = (process.env.FRONTEND_URL || "").split(",")[0].trim();
+      const resetUrl = `${frontendUrl}/reset-password.html?token=${encodeURIComponent(token)}`;
+
+      await enviarEmail({
+        to: users[0].email,
+        subject: "Recuperação de password - Pets & Companhia",
+        html: `
+          <h1>Recuperação de password</h1>
+          <p>Recebemos um pedido para alterar a tua password.</p>
+          <p><a href="${resetUrl}">Definir nova password</a></p>
+          <p>Este link expira ao fim de 15 minutos.</p>
+          <p>Se não fizeste este pedido, podes ignorar esta mensagem.</p>
+        `,
+      });
+    }
+
+    return res.status(200).json({
+      sucesso: true,
+      mensagem,
+    });
+  } catch (error) {
+    console.error("Erro ao pedir recuperação de password:", error);
+    return res.status(500).json({
+      sucesso: false,
+      mensagem: "Não foi possível processar o pedido.",
+    });
+  }
+});
+
+router.post("/reset-password/:token", async (req, res) => {
+  try {
+    const token = String(req.params.token || "");
+    const password = req.body.password;
+
+    if (!password || password.length < 8) {
+      return res.status(400).json({
+        sucesso: false,
+        mensagem: "A password deve ter pelo menos 8 caracteres.",
+      });
+    }
+
+    if (!token) {
+      return res.status(400).json({
+        sucesso: false,
+        mensagem: "Token inválido.",
+      });
+    }
+
+    const tokenHash = crypto.createHash("sha256").update(token).digest("hex");
+    const [users] = await db.query(
+      `SELECT util_id
+       FROM utilizadores
+       WHERE reset_password_token = ?
+         AND reset_password_expira_em > NOW()`,
+      [tokenHash],
+    );
+
+    if (users.length === 0) {
+      return res.status(400).json({
+        sucesso: false,
+        mensagem: "Token inválido ou expirado.",
+      });
+    }
+
+    const passwordHash = await bcrypt.hash(password, 10);
+
+    const [resultado] = await db.query(
+      `UPDATE utilizadores
+       SET password = ?,
+           reset_password_token = NULL,
+           reset_password_expira_em = NULL
+       WHERE util_id = ?
+         AND reset_password_token = ?
+         AND reset_password_expira_em > NOW()`,
+      [passwordHash, users[0].util_id, tokenHash],
+    );
+
+    if (resultado.affectedRows === 0) {
+      return res.status(400).json({
+        sucesso: false,
+        mensagem: "Token inválido ou expirado.",
+      });
+    }
+
+    return res.status(200).json({
+      sucesso: true,
+      mensagem: "Password atualizada com sucesso.",
+    });
+  } catch (error) {
+    console.error("Erro ao redefinir password:", error);
+    return res.status(500).json({
+      sucesso: false,
+      mensagem: "Não foi possível alterar a password.",
     });
   }
 });
