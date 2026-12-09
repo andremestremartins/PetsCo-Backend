@@ -206,9 +206,29 @@ Autenticação
 Método	Rota	Acesso	Descrição
 POST	/auth/registo	público	Criar conta
 POST	/auth/login	público	Iniciar sessão (devolve token)
+POST	/auth/google	público	Validar o ID Token Google, criar conta cliente quando necessário e iniciar sessão
 GET	/auth/me	autenticado	Dados do utilizador autenticado
 PUT	/auth/me	autenticado	Alterar dados pessoais
 PUT	/auth/password	autenticado	Alterar password
+
+O endpoint `POST /auth/google` recebe o ID Token em `{"token":"ID_TOKEN_DO_GOOGLE"}`.
+Devolve o mesmo formato de autenticação usado pelo login e cria uma conta de cliente
+quando o email Google verificado ainda não está associado a uma conta:
+
+```json
+{
+  "sucesso": true,
+  "mensagem": "Login com Google efetuado com sucesso.",
+  "token": "JWT_DA_PETSCO",
+  "user": {
+    "id": 1,
+    "nome": "Nome",
+    "email": "email@gmail.com",
+    "telefone": null,
+    "role": "cliente"
+  }
+}
+```
 
 
 Serviços
@@ -274,8 +294,11 @@ DB_NAME=petsco
 DB_CONNECTION_LIMIT=10
 
 # JWT (Authentication)
-JWT_SECRET=achavedeapiemuitosecretaninguempodedescobrir123
+JWT_SECRET=SUBSTITUIR_POR_UMA_CHAVE_ALEATORIA_LONGA
 JWT_EXPIRES_IN=1d
+
+# Google Sign-In
+GOOGLE_CLIENT_ID=client-id-da-aplicacao-google
 
 # CORS
 FRONTEND_URL=

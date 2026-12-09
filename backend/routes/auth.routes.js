@@ -10,10 +10,14 @@ import { enviarEmail } from "../config/mailer.js";
 const router = Router();
 
 const CLIENT_ID = process.env.GOOGLE_CLIENT_ID;
-const googleClient = new OAuth2Client(CLIENT_ID);
+const googleClient = new OAuth2Client();
 
 // Gerar JWT
 function gerarToken(user) {
+  if (!process.env.JWT_SECRET) {
+    throw new Error("JWT_SECRET não está configurado.");
+  }
+
   return jwt.sign(
     {
       util_id: user.util_id,
@@ -27,11 +31,42 @@ function gerarToken(user) {
   );
 }
 
+async function associarGoogle(utilId, googleId) {
+  try {
+    const [resultado] = await db.query(
+      "UPDATE utilizadores SET google_id = ? WHERE util_id = ? AND google_id IS NULL",
+      [googleId, utilId],
+    );
+
+    if (resultado.affectedRows > 0) {
+      return true;
+    }
+
+    const [users] = await db.query(
+      "SELECT google_id FROM utilizadores WHERE util_id = ?",
+      [utilId],
+    );
+
+    return users.length > 0 && users[0].google_id === googleId;
+  } catch (error) {
+    if (error.code === "ER_DUP_ENTRY") {
+      return false;
+    }
+
+    throw error;
+  }
+}
+
 router.post("/login", async (req, res) => {
   try {
     const { email, password } = req.body;
 
-    if (!email || !password) {
+    if (
+      typeof email !== "string" ||
+      !email ||
+      typeof password !== "string" ||
+      !password
+    ) {
       return res.status(400).json({
         sucesso: false,
         mensagem: "Email e password são obrigatórios.",
@@ -51,6 +86,13 @@ router.post("/login", async (req, res) => {
     }
 
     const user = users[0];
+
+    if (!user.password) {
+      return res.status(401).json({
+        sucesso: false,
+        mensagem: "Email ou password incorretos.",
+      });
+    }
 
     const passwordValida = await bcrypt.compare(password, user.password);
 
@@ -84,7 +126,7 @@ router.post("/login", async (req, res) => {
     });
   }
 });
-
+//criar conta
 router.post("/registo", async (req, res) => {
   try {
     const { nome, email, telefone, password } = req.body;
@@ -148,73 +190,169 @@ router.post("/registo", async (req, res) => {
     });
   }
 });
-
+//cria conta com o google
 router.post("/google", async (req, res) => {
+  const googleToken = req.body?.token;
+
+  if (typeof googleToken !== "string" || !googleToken.trim()) {
+    return res.status(400).json({
+      sucesso: false,
+      mensagem: "Token do Google é obrigatório.",
+    });
+  }
+
+  if (!CLIENT_ID) {
+    return res.status(500).json({
+      sucesso: false,
+      mensagem: "Configuração de autenticação Google indisponível.",
+    });
+  }
+
+  let payload;
+
   try {
-    const { token: googleToken } = req.body;
-
-    if (!googleToken) {
-      return res.status(400).json({
-        sucesso: false,
-        mensagem: "Token do Google é obrigatório.",
-      });
-    }
-
     const ticket = await googleClient.verifyIdToken({
       idToken: googleToken,
       audience: CLIENT_ID,
     });
 
-    const payload = ticket.getPayload();
+    payload = ticket.getPayload();
+  } catch {
+    return res.status(401).json({
+      sucesso: false,
+      mensagem: "Token do Google inválido ou expirado.",
+    });
+  }
 
-    if (!payload || !payload.email) {
-      return res.status(401).json({
-        sucesso: false,
-        mensagem: "Não foi possível obter o email do Google.",
-      });
-    }
+  const email = typeof payload?.email === "string" ? payload.email.trim().toLowerCase() : "";
+  const googleId = typeof payload?.sub === "string" ? payload.sub : "";
+  const emailValido = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email);
 
-    const email = payload.email;
-    const nome = payload.name;
+  if (!emailValido || payload.email_verified !== true || !googleId) {
+    return res.status(401).json({
+      sucesso: false,
+      mensagem: "A conta Google não tem uma identidade e email válidos e verificados.",
+    });
+  }
 
+  try {
     const [users] = await db.query(
-      "SELECT * FROM utilizadores WHERE email = ?",
-      [email],
+      `SELECT util_id, nome, email, telefone, role
+       FROM utilizadores
+       WHERE google_id = ?`,
+      [googleId],
     );
 
-    if (users.length === 0) {
-      return res.status(404).json({
-        sucesso: false,
-        mensagem: "Este email ainda não está registado na PetsCo.",
-      });
+    let user = users[0];
+
+    if (!user) {
+      const [usersPorEmail] = await db.query(
+        `SELECT util_id, nome, email, telefone, role, google_id
+         FROM utilizadores
+         WHERE email = ?`,
+        [email],
+      );
+
+      user = usersPorEmail[0];
+
+      if (user?.google_id && user.google_id !== googleId) {
+        return res.status(409).json({
+          sucesso: false,
+          mensagem: "Este email já está associado a outra conta Google.",
+        });
+      }
+
+      if (user) {
+        if (!(await associarGoogle(user.util_id, googleId))) {
+          return res.status(409).json({
+            sucesso: false,
+            mensagem: "Não foi possível associar esta conta Google.",
+          });
+        }
+
+        user.google_id = googleId;
+      } else {
+        const nome =
+          typeof payload.name === "string" && payload.name.trim()
+            ? payload.name.trim()
+            : email.split("@")[0];
+
+        try {
+          const [resultado] = await db.query(
+            `INSERT INTO utilizadores (nome, email, telefone, password, role, google_id)
+             VALUES (?, ?, NULL, NULL, ?, ?)`,
+            [nome, email, "cliente", googleId],
+          );
+
+          user = {
+            util_id: resultado.insertId,
+            nome,
+            email,
+            telefone: null,
+            role: "cliente",
+            google_id: googleId,
+          };
+        } catch (error) {
+          if (error.code !== "ER_DUP_ENTRY") {
+            throw error;
+          }
+
+          const [usersExistentes] = await db.query(
+            `SELECT util_id, nome, email, telefone, role, google_id
+             FROM utilizadores
+             WHERE google_id = ? OR email = ?`,
+            [googleId, email],
+          );
+
+          if (
+            usersExistentes.length !== 1 ||
+            (usersExistentes[0].google_id &&
+              usersExistentes[0].google_id !== googleId)
+          ) {
+            return res.status(409).json({
+              sucesso: false,
+              mensagem: "Não foi possível associar esta conta Google.",
+            });
+          }
+
+          user = usersExistentes[0];
+
+          if (!user.google_id) {
+            if (!(await associarGoogle(user.util_id, googleId))) {
+              return res.status(409).json({
+                sucesso: false,
+                mensagem: "Não foi possível associar esta conta Google.",
+              });
+            }
+
+            user.google_id = googleId;
+          }
+        }
+      }
     }
-
-    const user = users[0];
-
-    const tokenPetsco = gerarToken(user);
 
     return res.status(200).json({
       sucesso: true,
-      mensagem: "Autenticação Google bem-sucedida.",
-      token: tokenPetsco,
+      mensagem: "Login com Google efetuado com sucesso.",
+      token: gerarToken(user),
       user: {
         id: user.util_id,
-        nome: user.nome || nome,
+        nome: user.nome,
         email: user.email,
         telefone: user.telefone,
         role: user.role,
       },
     });
   } catch (error) {
-    console.error("Erro na autenticação Google:", error);
+    console.error("Erro na autenticação Google:", error.message);
 
-    return res.status(401).json({
+    return res.status(500).json({
       sucesso: false,
-      mensagem: "Token do Google inválido ou expirado.",
+      mensagem: "Erro interno do servidor.",
     });
   }
 });
-
+// esta rota serve para receber o user que esta atualmento logado na seessão
 router.get("/me", authMiddleware, async (req, res) => {
   try {
     const [users] = await db.query(
@@ -223,7 +361,7 @@ router.get("/me", authMiddleware, async (req, res) => {
        WHERE util_id = ?`,
       [req.user.util_id],
     );
-
+    // verificar se algum user vem da db
     if (users.length === 0) {
       return res.status(404).json({
         sucesso: false,
@@ -296,12 +434,17 @@ router.put("/me", authMiddleware, async (req, res) => {
     });
   }
 });
-
+// atualizar password
 router.put("/password", authMiddleware, async (req, res) => {
   try {
     const { passwordAtual, passwordNova } = req.body;
 
-    if (!passwordAtual || !passwordNova) {
+    if (
+      typeof passwordAtual !== "string" ||
+      !passwordAtual ||
+      typeof passwordNova !== "string" ||
+      !passwordNova
+    ) {
       return res.status(400).json({
         sucesso: false,
         mensagem: "A password atual e a nova password são obrigatórias.",
@@ -327,6 +470,13 @@ router.put("/password", authMiddleware, async (req, res) => {
     }
 
     const user = users[0];
+
+    if (!user.password) {
+      return res.status(400).json({
+        sucesso: false,
+        mensagem: "Esta conta não tem password definida. Usa a recuperação de password.",
+      });
+    }
 
     const passwordValida = await bcrypt.compare(passwordAtual, user.password);
 
@@ -357,7 +507,7 @@ router.put("/password", authMiddleware, async (req, res) => {
     });
   }
 });
-
+//esquecer pass email + html page
 router.post("/forgot-password", async (req, res) => {
   try {
     const email = String(req.body.email || "").trim().toLowerCase();
