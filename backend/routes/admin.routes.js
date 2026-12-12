@@ -5,8 +5,8 @@ import { authMiddleware, adminMiddleware } from "../middleware/authMiddleware.js
 const router = express.Router();
 
 router.use(authMiddleware, adminMiddleware);
-
-router.post("/servicos", async (req, res) => {
+// CIRAR SERVIÇO
+router.post("/servicos", async (req, res) => { 
   try {
     const { cat_service_id, nome, descricao, preco, duracao } = req.body;
     const [result] = await db.query(

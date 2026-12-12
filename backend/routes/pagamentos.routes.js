@@ -96,8 +96,8 @@ router.post("/checkout", authMiddleware, async (req, res) => {
                 marc_id: String(marcacao.marc_id),
                 util_id: String(marcacao.util_id)
             },
-            success_url: `${process.env.FRONTEND_URL}/sucesso.php?session_id={CHECKOUT_SESSION_ID}`,
-            cancel_url: `${process.env.FRONTEND_URL}/cancelado.php`
+            success_url: `${process.env.FRONTEND_URL}/sucesso.html?session_id={CHECKOUT_SESSION_ID}`,
+            cancel_url: `${process.env.FRONTEND_URL}/cancelado.html`
         });
 
         if (pagamentos.length > 0) {

@@ -43,8 +43,8 @@ router.post("/", async (req, res) => {
             `INSERT INTO animais
              (util_id, nome, fotografia, especie, raca, data_nascimento, sexo, peso, informacoes)
              VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-            [req.user.util_id, nome, fotografia || null, especie, raca || null,
-             data_nascimento || null, sexo || null, peso || null, informacoes || null],
+            [req.user.util_id, nome, fotografia , especie, raca ,
+             data_nascimento , sexo , peso , informacoes ],
         );
         return res.status(201).json({
             sucesso: true,
@@ -63,8 +63,8 @@ router.put("/:id", async (req, res) => {
             `UPDATE animais SET nome = ?, fotografia = ?, especie = ?, raca = ?,
              data_nascimento = ?, sexo = ?, peso = ?, informacoes = ?
              WHERE animal_id = ? AND util_id = ?`,
-            [nome, fotografia || null, especie, raca || null, data_nascimento || null,
-             sexo || null, peso || null, informacoes || null, req.params.id, req.user.util_id],
+            [nome, fotografia , especie, raca , data_nascimento ,
+             sexo , peso , informacoes , req.params.id, req.user.util_id],
         );
         if (resultado.affectedRows === 0) {
             return res.status(404).json({ sucesso: false, mensagem: "Animal não encontrado." });

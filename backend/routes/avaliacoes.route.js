@@ -22,7 +22,7 @@ router.get("/", async (req, res) => {
 
 router.get("/marcacao/:marc_id", async (req, res) => {
   const { marc_id } = req.params;
-
+ 
   try {
     const [avaliacao] = await db.query(
       "SELECT * FROM avaliacoes WHERE marc_id = ?",
